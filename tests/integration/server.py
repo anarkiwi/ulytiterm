@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import socket
 import threading
-import time
 
 ACCEPT_POLL = 0.2
 
@@ -26,7 +25,7 @@ class FakeServer:
         self._lsock.settimeout(ACCEPT_POLL)
         self.port = self._lsock.getsockname()[1]
         self._buf = bytearray()
-        self._lock = threading.Lock()
+        self._lock = threading.Condition()
         self._conn: socket.socket | None = None
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._serve, daemon=True)
@@ -43,9 +42,12 @@ class FakeServer:
             except OSError:
                 return
             conn.settimeout(ACCEPT_POLL)
-            self._conn = conn
+            with self._lock:
+                self._conn = conn
+                self._lock.notify_all()
             self._drain(conn)
-            self._conn = None
+            with self._lock:
+                self._conn = None
             conn.close()
 
     def _drain(self, conn: socket.socket) -> None:
@@ -60,8 +62,10 @@ class FakeServer:
                 return
             with self._lock:
                 self._buf += data
+                self._lock.notify_all()
 
     def close(self) -> None:
+        """Stop the listener and its client worker."""
         self._stop.set()
         conn = self._conn
         if conn is not None:
@@ -73,6 +77,7 @@ class FakeServer:
 
     @property
     def connected(self) -> bool:
+        """Whether a live client is attached."""
         return self._conn is not None
 
     def mark(self) -> int:
@@ -81,19 +86,18 @@ class FakeServer:
             return len(self._buf)
 
     def since(self, mark: int) -> bytes:
+        """Read the receive buffer from a mark."""
         with self._lock:
             return bytes(self._buf[mark:])
 
     def wait(self, mark: int, ok, what: str, timeout: float = 20.0) -> bytes:
-        """Poll bytes received after ``mark`` until ``ok`` accepts them."""
-        deadline = time.monotonic() + timeout
-        while True:
-            got = self.since(mark)
-            if ok(got):
-                return got
-            if time.monotonic() > deadline:
-                raise AssertionError(f"timed out waiting for {what}; got {got!r}")
-            time.sleep(0.02)
+        """Wait for received data matching the protocol assertion."""
+        with self._lock:
+            if not self._lock.wait_for(lambda: ok(self.since(mark)), timeout):
+                raise AssertionError(
+                    f"timed out waiting for {what}; got {self.since(mark)!r}"
+                )
+            return self.since(mark)
 
     # ---- scripted output ------------------------------------------------
 
@@ -104,9 +108,7 @@ class FakeServer:
         self._wait_conn().sendall(data)
 
     def _wait_conn(self, timeout: float = 20.0) -> socket.socket:
-        deadline = time.monotonic() + timeout
-        while self._conn is None:
-            if time.monotonic() > deadline:
+        with self._lock:
+            if not self._lock.wait_for(lambda: self._conn is not None, timeout):
                 raise AssertionError("the emulated ACIA never connected")
-            time.sleep(0.05)
-        return self._conn
+            return self._conn

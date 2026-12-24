@@ -21,10 +21,14 @@ jobs:
           fetch-depth: 0
       - name: harness
         run: |
+          pip install pysayme
           pip install -r tests/integration/requirements.txt
+          pysayme check --behaviour tests/integration tools --dist vice-driver
       - name: build
         run: |
           make
       - name: drive VICE
+        env:
+          AGENT_GUARDS_WORKSTEAL_EXEMPT: Tests share one live terminal and run in protocol order.
         run: |
           make integration
