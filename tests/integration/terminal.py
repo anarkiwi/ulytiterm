@@ -12,7 +12,6 @@ from vice_driver import (
     BinMon,
     DiskMount,
     ViceContainer,
-    chord_to_keys,
     wait_for_state,
 )
 from vice_driver.binmon import CHECK_LOAD
@@ -63,18 +62,14 @@ def wait_for_input(bm: BinMon, timeout: float = 120) -> None:
 
 def press(bm: BinMon, *names: str) -> None:
     """Hold through enqueue, then let the scanner observe release."""
-    keys = chord_to_keys(*names)
     with bm.halted():
-        bm.keymatrix_set([(row, col, 1) for row, col in keys])
-        try:
+        with bm.pressed(*names):
             wait_for_state(
                 bm,
                 lambda: bm.mem_get(QUEUE_SIZE, QUEUE_SIZE)[0],
                 bool,
                 checkpoint=SCAN_DONE,
             )
-        finally:
-            bm.keymatrix_set([(row, col, 0) for row, col in keys])
         wait_for_state(
             bm,
             lambda: bm.mem_get(LAST_KEY, QUEUE_SIZE),
@@ -90,7 +85,6 @@ class Term:
     def __init__(self, bm: BinMon, server: FakeServer) -> None:
         self.bm = bm
         self.server = server
-        self._acia_checknum: int | None = None
 
     def screen(self) -> scr.Screen:
         """Read the display after the application flushes it before GETIN."""
@@ -108,18 +102,12 @@ class Term:
 
     def send(self, data: bytes) -> None:
         """Gate each byte on the emulated ACIA data register read."""
-        if self._acia_checknum is None:
-            self._acia_checknum = self.bm.checkpoint_set(
-                ACIA_DATA, op=CHECK_LOAD, stop_when_hit=True, enabled=False
-            ).checknum
-        checknum = self._acia_checknum
-        self.bm.checkpoint_toggle(checknum, True)
-        try:
+        read = self.bm.stop_checkpoint(ACIA_DATA, op=CHECK_LOAD)
+        with self.bm.enabled(read):
             for byte in data:
                 self.server.send(bytes([byte]))
-                self.bm.wait_for_checkpoint(checknum)
-        finally:
-            self.bm.checkpoint_toggle(checknum, False)
+                self.bm.wait_for_checkpoint(read.checknum)
+        self.bm.exit()
 
 
 @contextmanager

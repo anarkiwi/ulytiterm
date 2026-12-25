@@ -1,2 +1,2 @@
 pytest
-vice-driver>=0.13.0
+vice-driver>=0.14.0
