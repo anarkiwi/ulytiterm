@@ -19,11 +19,16 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/pysayme
+          key: pysayme-${{ runner.os }}-${{ hashFiles('pyproject.toml', 'tests/integration/requirements.txt') }}
+          restore-keys: pysayme-${{ runner.os }}-
       - name: harness
         run: |
-          pip install pysayme
+          pip install "pysayme>=0.15"
           pip install -r tests/integration/requirements.txt
-          pysayme check --behaviour tests/integration tools --dist vice-driver
+          pysayme check --behaviour
       - name: build
         run: |
           make
