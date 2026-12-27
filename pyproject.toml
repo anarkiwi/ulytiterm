@@ -1,0 +1,5 @@
+[tool.pysayme]
+roots = ["tests/integration", "tools"]
+requirements = "tests/integration/requirements.txt"
+strict-roots = true
+strict-reasons = true
