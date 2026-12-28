@@ -37,3 +37,13 @@ jobs:
           AGENT_GUARDS_WORKSTEAL_EXEMPT: Tests share one live terminal and run in protocol order.
         run: |
           make integration
+
+  ci:
+    if: always()
+    needs: [test, integration]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: exit 1
